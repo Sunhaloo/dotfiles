@@ -1,3 +1,10 @@
+// #WARNING: read the `block-trail.md` file for more information.
+// this shader file was completely written ( _vibe-coded_ ) by Claude and I think it did a pretty good job.
+// Nevertheless, proceed at your own risk if you want to you this shader. Additionally, I don't really understand `.glsl` file as I am not into graphics programming.
+// Hence, I don't really know if everything is "alright" in this shader file
+
+// INFO: This is the first ever thing that I have vibe-coded in my entire life ( 10, Thursday December 10 2026 @15:51:24 ).
+
 // Blocky cursor trail:
 // one cell-sized block follows the cursor through the last few cells of its
 // move, one cell at a time.

@@ -14,3 +14,6 @@ shell-integration-features = no-cursor
 custom-shader = shaders/block-trail.glsl
 
 theme = deepspace
+
+working-directory = home
+window-inherit-working-directory = false
