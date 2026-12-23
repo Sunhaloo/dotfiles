@@ -11,6 +11,7 @@ import {
   theme,
   run,
   setAgentOrder,
+  watchFolder,
   checking,
 } from "herdr";
 import {
@@ -26,7 +27,8 @@ import {
 } from "./platform.js";
 
 const POLL = 2000,
-  GIT_EVERY = 5000,
+  GIT_EVERY = 5000, // when the folder cannot be watched (remote, too big)
+  GIT_WATCHED = 60000, // safety net when it can
   REPO_EVERY = 60000;
 const SSH_ARG_FLAGS = "bBcDEeFIiJLlmOopQRSWw";
 
@@ -66,6 +68,10 @@ export default class TmuxSidebar extends View {
     this.meters = createMeters();
     this.ipCache = {};
     this.last = { git: 0, ssh: 0, repo: 0 };
+    this.watch = null; // the pending folder watch
+    this.root = null; // the folder it watches
+    this.unwatchable = new Set();
+    this.dirty = false;
     if (checking()) return;
     cx.spawn(async (cx) => {
       await this.meters.detect();
@@ -101,9 +107,11 @@ export default class TmuxSidebar extends View {
         this.last.ssh = now;
         changed = (await this.readSsh()) || changed;
       }
-      if (now - this.last.git >= GIT_EVERY) {
+      const every = this.root ? GIT_WATCHED : GIT_EVERY;
+      if (this.dirty || now - this.last.git >= every) {
+        this.dirty = false;
         this.last.git = now;
-        changed = (await this.readGit()) || changed;
+        changed = (await this.readGit(cx)) || changed;
       }
       if (now - this.last.repo >= REPO_EVERY) {
         this.last.repo = now;
@@ -120,15 +128,46 @@ export default class TmuxSidebar extends View {
     if (s.gpu != null) this.sys.gpu = s.gpu;
   }
 
-  async readGit() {
+  // Watch the repository on screen; a change marks it for the next tick, which also
+  // batches a burst of changes into one read.
+  follow(root, cx) {
+    if (root && this.unwatchable.has(root)) root = null;
+    if (root === this.root) return;
+    this.watch?.cancel();
+    this.watch = null;
+    this.root = root;
+    if (!root) return;
+    cx.spawn(async () => {
+      try {
+        while (this.root === root) {
+          const watch = watchFolder(root);
+          this.watch = watch;
+          const paths = await watch;
+          if (this.watch !== watch || !paths.length) return;
+          this.dirty = true;
+        }
+      } catch {
+        this.unwatchable.add(root);
+        if (this.root === root) this.root = null;
+      }
+    });
+  }
+
+  async readGit(cx) {
     const t = this.target();
     if (!t?.dir) {
+      this.follow(null, cx);
       const had = this.git !== null;
       this.git = null;
       return had;
     }
     const out = await this.gitOutput(t);
-    const next = out === null ? { repo: false } : this.parseGit(out);
+    // Only a local repository that keeps its .git inside, and never the whole home folder.
+    const { root, gitDir } = out?.where ?? {};
+    const watch =
+      !t.machine && root && root !== slashes(home()) && isInside(gitDir, root);
+    this.follow(watch ? root : null, cx);
+    const next = out === null ? { repo: false } : this.parseGit(out.text);
     const changed = JSON.stringify(next) !== JSON.stringify(this.git);
     this.git = next;
     return changed;
@@ -136,11 +175,22 @@ export default class TmuxSidebar extends View {
 
   // git is run directly (no shell), so this works on every system and on remote machines.
   async gitOutput({ dir, machine }) {
+    // --no-optional-locks: status must not rewrite the index, or the watch would see it.
     const git = async (...args) =>
-      (await attempt("git", args, { cwd: dir, on: machine, timeout: 8000 }))
-        ?.stdout;
-    if ((await git("rev-parse", "--is-inside-work-tree")) === undefined)
-      return null;
+      (
+        await attempt("git", ["--no-optional-locks", ...args], {
+          cwd: dir,
+          on: machine,
+          timeout: 8000,
+        })
+      )?.stdout;
+    const found = await git(
+      "rev-parse",
+      "--show-toplevel",
+      "--absolute-git-dir",
+    );
+    if (found === undefined) return null;
+    const [root, gitDir] = found.split("\n").map((l) => slashes(l.trim()));
     const [status, staged, unstaged, others] = await Promise.all([
       git("status", "--porcelain=v2", "--branch"),
       git("diff", "--numstat", "--cached"),
@@ -157,7 +207,7 @@ export default class TmuxSidebar extends View {
           return n === null ? "" : `${n} ${f}`;
         }),
     );
-    return [
+    const text = [
       status,
       "@@STAGED",
       staged,
@@ -166,6 +216,7 @@ export default class TmuxSidebar extends View {
       "@@UNTRACKED",
       ...counts,
     ].join("\n");
+    return { text, where: { root, gitDir } };
   }
 
   parseGit(out) {

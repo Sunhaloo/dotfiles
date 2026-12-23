@@ -1,5 +1,16 @@
 // Windows only: PowerShell and other built-in programs.
-import { exec, fonts, hc, home, notify, run, terminals } from "herdr";
+import {
+  exec,
+  fonts,
+  hc,
+  home,
+  notify,
+  run,
+  terminals,
+  appHome,
+  readTextFile,
+  writeTextFile,
+} from "herdr";
 import { attempt, lines } from "./common.js";
 
 const powershell = (script, options) =>
@@ -81,30 +92,6 @@ export async function dirSize(path) {
   return `${n < 10 && u ? n.toFixed(1) : Math.round(n)}${units[u]}`;
 }
 
-async function systemStats() {
-  const r = await powershell(
-    "$c = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter \"Name='_Total'\").PercentProcessorTime; " +
-      '$o = Get-CimInstance Win32_OperatingSystem; "$c $($o.TotalVisibleMemorySize - $o.FreePhysicalMemory)"',
-    { timeout: 8000 },
-  );
-  const [cpu, ramKb] = r?.stdout.trim().split(/\s+/).map(Number) ?? [];
-  return { cpu: cpu ?? null, ramKb: ramKb || null };
-}
-
-// Windows' version of `ps` + `ss`: "OUT ssh ..." and "IN ip:port" lines.
-export async function sshSessions() {
-  const r = await powershell(
-    "Get-CimInstance Win32_Process -Filter \"Name='ssh.exe'\" | ForEach-Object { 'OUT ' + $_.CommandLine }; " +
-      "Get-NetTCPConnection -State Established -LocalPort 22 -ErrorAction SilentlyContinue | ForEach-Object { 'IN ' + $_.RemoteAddress + ':' + $_.RemotePort }",
-    { timeout: 8000 },
-  );
-  // The program's path may be quoted and hold spaces: replace it with plain "ssh".
-  return (r?.stdout ?? "")
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^OUT ("[^"]*"|\S+)/, "OUT ssh"))
-    .join("\n");
-}
-
 export async function resolveHost(host) {
   const r = await powershell(
     `[System.Net.Dns]::GetHostAddresses(${quote(host)})[0].IPAddressToString`,
@@ -148,41 +135,89 @@ export async function openProgramTab(program, { folder, cx }) {
   run("terminal.keep", { terminal: address, place: "tab" });
 }
 
-async function nvidia() {
-  const r = await exec(
-    "nvidia-smi",
-    ["--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
-    { timeout: 4000 },
-  );
-  return Math.round(+r.stdout.split("\n")[0]);
+// One long-lived PowerShell samples everything and writes it to a file, which is much
+// cheaper than starting a new one every few seconds. It quits when the sidebar stops
+// touching the "alive" file (window hidden, layout switched, app closed).
+const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+const aliveFile = () => `${appHome()}/.sidebar-alive`;
+const statsFile = () => `${appHome()}/.sidebar-stats`;
+const STALE = 20; // seconds without a heartbeat before the sampler quits
+const sampler = () => `
+$alive = ${quote(aliveFile())}
+$out = ${quote(statsFile())}
+$token = ${quote(token)}
+$gpu = [bool](Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+$ssh = @()
+for ($n = 0; ; $n++) {
+  $file = Get-Item -LiteralPath $alive -ErrorAction SilentlyContinue
+  if (-not $file -or ((Get-Date) - $file.LastWriteTime).TotalSeconds -gt ${STALE}) { break }
+  $owner = Get-Content -LiteralPath $alive -Raw -ErrorAction SilentlyContinue
+  if ($owner -and -not $owner.StartsWith($token)) { break }
+  $c = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
+  $o = Get-CimInstance Win32_OperatingSystem
+  $g = if ($gpu) { @(& nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits)[0] } else { '-' }
+  if ($n % 3 -eq 0) {
+    $ssh = @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" | ForEach-Object { 'OUT ' + $_.CommandLine })
+    $ssh += @(Get-NetTCPConnection -State Established -LocalPort 22 -ErrorAction SilentlyContinue | ForEach-Object { 'IN ' + $_.RemoteAddress + ':' + $_.RemotePort })
+  }
+  $text = @($token, "$c $($o.TotalVisibleMemorySize - $o.FreePhysicalMemory) $g") + $ssh
+  Set-Content -LiteralPath "$out.tmp" -Value $text -Encoding UTF8
+  Move-Item -LiteralPath "$out.tmp" -Destination $out -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 5
+}`;
+
+let running = false,
+  started = 0;
+
+async function heartbeat(now) {
+  try {
+    const old = await readTextFile(aliveFile());
+    await writeTextFile(aliveFile(), `${token} ${now}`, old);
+  } catch {} // the sampler was reading it: the next tick tries again
+  if (running || now - started < 10000) return;
+  running = true;
+  started = now;
+  // exec allows ten minutes at most; the next tick then starts a fresh one.
+  powershell(sampler(), { timeout: 600000 }).finally(() => (running = false));
 }
 
-const STATS_EVERY = 6000; // starts a program, so not on every tick
+// This sampler's latest lines, or null.
+async function sample() {
+  try {
+    const text = await readTextFile(statsFile());
+    const all = text?.replace(/^\uFEFF/, "").split(/\r?\n/);
+    return all?.[0] === token ? all.slice(1) : null;
+  } catch {
+    return null;
+  }
+}
 
 // CPU, RAM and GPU for the sidebar. A null value means "no news".
 export function createMeters() {
-  let gpu = false,
-    last = 0;
   return {
-    hasGpu: () => gpu,
-    async detect() {
-      gpu = Boolean(await attempt("nvidia-smi", ["-L"], { timeout: 8000 }));
-    },
+    async detect() {},
     async read(now) {
-      const out = { cpu: null, ramKb: null, gpu: null };
-      if (now - last >= STATS_EVERY) {
-        last = now;
-        Object.assign(out, await systemStats());
-      }
-      try {
-        if (gpu) out.gpu = await nvidia();
-      } catch {}
-      return out;
+      await heartbeat(now);
+      const [cpu, ramKb, gpu] = (await sample())?.[0]?.split(" ") ?? [];
+      const num = (v) =>
+        v === undefined || v === "" || v === "-" ? null : Math.round(+v);
+      return { cpu: num(cpu), ramKb: num(ramKb), gpu: num(gpu) };
     },
   };
 }
 
-export const sshEvery = 15000; // PowerShell is slow to start
+// "OUT ssh ..." and "IN ip:port" lines, as `ps` + `ss` give elsewhere.
+export async function sshSessions() {
+  const all = await sample();
+  if (!all) throw new Error("no sample yet"); // keep what is shown
+  // The program's path may be quoted and hold spaces: replace it with plain "ssh".
+  return all
+    .slice(1)
+    .map((l) => l.replace(/^OUT ("[^"]*"|\S+)/, "OUT ssh"))
+    .join("\n");
+}
+
+export const sshEvery = 5000; // only reads the sampler's file
 
 export const isAbsolute = (p) => /^(~|\/|\\|[A-Za-z]:[\\/])/.test(p);
 export const isInside = (path, parent) =>

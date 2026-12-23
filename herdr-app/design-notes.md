@@ -273,3 +273,5 @@ theme did nothing. Paper also needs light mode, which picking it did not turn on
 - `mods/tmux-look`: font switcher (`prefix f`, palette -> "Switcher: Font"), opened through `tmux-bar.switch-font`. Sets terminal and UI font. Themes are picked from the palette. TMUX layouts no longer set `ui_font`.
 - Font switcher also sets `font_size` (− / +, PageUp/PageDown).
 - Glass `popover` is `f5` (96%) so Settings stays readable; set in `mods/tmux-bar/glass.js`.
+- Git panel: watches the local repo (slow 60 s poll as backup; 5 s if it cannot watch). Git runs with `--no-optional-locks` so it does not trigger its own watch.
+- Windows stats/SSH: one long-running PowerShell writes `.sidebar-stats`; it quits when `.sidebar-alive` stops being touched.
