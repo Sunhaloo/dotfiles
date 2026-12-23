@@ -24,8 +24,8 @@ import {
   readTextFile,
   writeTextFile,
   shared,
-  window as win,
 } from "herdr";
+import { keyStyle, hidesCommand } from "./platform.js";
 
 // The list keeps one height while you move: rows and group titles have fixed
 // heights, and the window shows as many as fit in LIST_H.
@@ -277,9 +277,8 @@ function entryId(name, args) {
 // Every entry for the state we're in now.
 function entries(mods = []) {
   const known = new Map(commands().map((c) => [c.name, c]));
-  const mac = win()?.platform === "macos";
   const list = NAMED.filter(([n]) => known.has(n))
-    .filter(([n]) => !(mac && n.startsWith("window.")))
+    .filter(([n]) => !hidesCommand(n))
     .map(([name, args, group, title, words]) => ({
       name,
       args,
@@ -366,16 +365,8 @@ function keyOf(e, bound) {
   return null;
 }
 
-function formatShortcut(keys, mac) {
-  const labels = mac
-    ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
-    : {
-        control: "Ctrl",
-        alt: "Alt",
-        shift: "Shift",
-        platform: "Super",
-        function: "Fn",
-      };
+function formatShortcut(keys) {
+  const { labels, secondary, separator } = keyStyle();
   const modifier = new Map([
     ["ctrl", "control"],
     ["alt", "alt"],
@@ -384,7 +375,7 @@ function formatShortcut(keys, mac) {
     ["cmd", "platform"],
     ["super", "platform"],
     ["win", "platform"],
-    ["secondary", mac ? "platform" : "control"],
+    ["secondary", secondary],
   ]);
   const keyLabels = new Map([
     ...Object.entries(labels),
@@ -437,7 +428,7 @@ function formatShortcut(keys, mac) {
           .filter((mod) => held.has(mod))
           .map((mod) => labels[mod]),
         label,
-      ].join(mac ? "" : "\u0001");
+      ].join(separator);
     })
     .join(", ");
 }
@@ -675,7 +666,6 @@ export default class Palette extends View {
     }
     this.scroll = Math.max(0, Math.min(this.scroll, this.maxScroll));
     const glass = String(shared("layout") ?? "").endsWith("Glass");
-    const mac = win()?.platform === "macos";
     // In a scrolling list each item is placed at its edges from the model
     // above, not stacked: GPUI rounds every height to whole pixels, and a
     // stack of rounded heights drifts away from the model (19 px at zoom 1.3
@@ -747,7 +737,7 @@ export default class Palette extends View {
             el.child(div().text_size(11.5).text_color(t.dim).child(r.e.group)),
           )
           .when(Boolean(k), (el) =>
-            el.child(this.keycaps(t, formatShortcut(k, mac))),
+            el.child(this.keycaps(t, formatShortcut(k))),
           ),
       );
     });

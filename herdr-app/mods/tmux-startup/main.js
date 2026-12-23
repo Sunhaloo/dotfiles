@@ -14,10 +14,11 @@ import {
   nextCommand,
   checking,
 } from "herdr";
+import { projectFolders, isDir, isAbsolute, slashes } from "./platform.js";
 
 const DEFAULT_NAME = "herdr";
 const AGENTS = ["opencode", "claude", "pi"]; // offered for tab 4, when installed
-const DEPTH = "4"; // how deep under ~ the folder finder looks
+const DEPTH = "4"; // how deep the folder finder looks (see lib/platform)
 const SKIP = [
   ".git",
   "node_modules",
@@ -82,21 +83,7 @@ export default class Startup extends View {
     this.name.focus();
     if (checking()) return;
     cx.spawn(async (cx) => {
-      const r = await exec("fd", [
-        "--type",
-        "d",
-        "--hidden",
-        "--max-depth",
-        DEPTH,
-        ...SKIP.flatMap((s) => ["--exclude", s]),
-        "--base-directory",
-        home(),
-        ".",
-      ]);
-      const found = r.stdout
-        .split("\n")
-        .filter(Boolean)
-        .map((d) => `~/${d.replace(/^\.\//, "").replace(/\/$/, "")}`);
+      const found = await projectFolders({ depth: Number(DEPTH), skip: SKIP });
       const depth = (d) => d.split("/").length;
       this.dirs = [
         "~",
@@ -163,9 +150,9 @@ export default class Startup extends View {
   submit(cx) {
     if (this.step !== "form") return;
     const name = this.name.value().trim() || DEFAULT_NAME;
-    const typed = this.dir.value().trim();
+    const typed = slashes(this.dir.value().trim());
     // A full path is taken as written; anything else means the highlighted match.
-    const shown = /^[~/]/.test(typed)
+    const shown = isAbsolute(typed)
       ? typed
       : (this.matches[this.at] ?? `~/${typed}`);
     const folder = shown.replace(/^~(?=\/|$)/, home()).replace(/(.)\/+$/, "$1");
@@ -175,8 +162,8 @@ export default class Startup extends View {
         `A space called "${name}" exists.`,
       );
     cx.spawn(async (cx) => {
-      const r = await exec("test", ["-d", folder]);
-      if (r.code !== 0) return this.fail("Directory does not exist", shown);
+      if (!(await isDir(folder)))
+        return this.fail("Directory does not exist", shown);
       this.chosen = { name, folder, shown };
       this.step = "ask";
       this.pick = 0;

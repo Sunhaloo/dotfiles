@@ -54,6 +54,12 @@ Both: sidebar, panes, bottom bar. `Alt+Shift+g` switches between them.
 - Built in: graphite, ink, moss, paper (light).
 - New theme: add the file, then an entry in `mods/tmux-bar/glass.js` so Glass follows it.
 
+## Linux, Windows, macOS
+
+- System-specific code is in `lib/platform/windows.js`, `linux.js`, `macos.js`. Mods import `lib/platform.js`, which picks one.
+- A mod can only import from its own folder: edit files in `lib/`, then run `sh lib/sync.sh`. Don't edit the copies.
+- On Windows the app has no `sh`, `test` or `du`.
+
 ## Common changes
 
 - Float terminals (name, folder, program): `mods/tmux-bar/main.js`

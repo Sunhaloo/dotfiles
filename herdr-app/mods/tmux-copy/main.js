@@ -4,7 +4,6 @@ import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
   run,
-  exec,
   props,
   closeOverlay,
   focused,
@@ -273,12 +272,12 @@ export default class Copy extends View {
     } else if (k === "o" && this.anchor) {
       [this.anchor, this.cursor] = [this.cursor, this.anchor];
       this.show();
-    } else if (k === "y" || k === "enter") return this.yank();
+    } else if (k === "y" || k === "enter") return this.yank(cx);
     else if (k === "Y") {
       this.anchor = { ...this.cursor };
       this.lines = true;
       this.show();
-      return this.yank();
+      return this.yank(cx);
     } else if (k === "/" || k === "?") {
       this.back = k === "?";
       this.typing = "";
@@ -292,15 +291,10 @@ export default class Copy extends View {
     cx.notify();
   }
 
-  yank() {
+  yank(cx) {
     if (!this.anchor) return this.leave();
     // Herdr's terminal.copy does nothing while this popup has the keyboard: copy the text ourselves.
-    const text = this.selected();
-    const copy =
-      'if command -v wl-copy >/dev/null; then C=wl-copy; else C=pbcopy; fi; printf %s "$1" | $C >/dev/null 2>&1';
-    exec("sh", ["-c", copy, "sh", text]).catch((e) =>
-      console.log(`tmux-copy: ${e}`),
-    );
+    cx.write_to_clipboard(this.selected());
     this.leave();
   }
 

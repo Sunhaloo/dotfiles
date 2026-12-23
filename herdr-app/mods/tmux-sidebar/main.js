@@ -7,17 +7,26 @@ import {
   machines,
   exec,
   home,
-  readTextFile,
   window,
   theme,
   run,
   setAgentOrder,
   checking,
 } from "herdr";
+import {
+  slashes,
+  attempt,
+  dirSize,
+  lineCount,
+  resolveHost,
+  createMeters,
+  sshEvery,
+  sshSessions,
+  isInside,
+} from "./platform.js";
 
 const POLL = 2000,
   GIT_EVERY = 5000,
-  SSH_EVERY = 5000,
   REPO_EVERY = 60000;
 const SSH_ARG_FLAGS = "bBcDEeFIiJLlmOopQRSWw";
 
@@ -40,26 +49,6 @@ const isTailscale = (ip) => {
 };
 const gib = (kb) => (kb / 1048576).toFixed(1) + "G";
 
-const GIT_SCRIPT = `
-git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo '@@NOTREPO'; exit 0; }
-git status --porcelain=v2 --branch
-echo '@@STAGED'; git diff --numstat --cached
-echo '@@UNSTAGED'; git diff --numstat
-echo '@@UNTRACKED'; git ls-files --others --exclude-standard | head -30 | xargs -d '\\n' wc -l 2>/dev/null
-`;
-const GPU_DETECT = `
-if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then echo nvidia; exit; fi
-for c in /sys/class/drm/card[0-9]*; do case "$c" in *-*) continue;; esac
-  f="$c/device/gpu_busy_percent"; [ -r "$f" ] && { echo "amd $f"; exit; }
-done
-for c in /sys/class/drm/card[0-9]*; do case "$c" in *-*) continue;; esac
-  for f in "$c/power/rc6_residency_ms" "$c/gt/gt0/rc6_residency_ms"; do [ -r "$f" ] && { echo "intel $f"; exit; }; done
-done
-echo none`;
-const SSH_SCRIPT = `
-ps -eo args= | grep -E '^ssh ' | grep -v grep | sed 's/^/OUT /'
-ss -Htn state established '( sport = :22 )' 2>/dev/null | awk '{print "IN", $4}'`;
-
 export default class TmuxSidebar extends View {
   init(_props, cx) {
     this.open = { staged: true, modified: true, untracked: true };
@@ -74,18 +63,12 @@ export default class TmuxSidebar extends View {
     this.repo = null;
     this.ssh = null;
     this.sys = { cpu: null, ram: null, gpu: null };
-    this.gpu = { kind: "none" };
-    this.prevCpu = null;
-    this.prevRc6 = null;
+    this.meters = createMeters();
     this.ipCache = {};
     this.last = { git: 0, ssh: 0, repo: 0 };
     if (checking()) return;
     cx.spawn(async (cx) => {
-      try {
-        const r = await exec("sh", ["-c", GPU_DETECT], { timeout: 8000 });
-        const [kind, path] = r.stdout.trim().split(" ");
-        this.gpu = { kind: kind || "none", path };
-      } catch {}
+      await this.meters.detect();
       this.tick(cx);
     });
     cx.timer.every(POLL, (cx) => this.tick(cx));
@@ -106,7 +89,7 @@ export default class TmuxSidebar extends View {
     return { dir: pane?.cwd ?? space.folder ?? null, machine: space.machine };
   }
 
-  // One gentle timer: cheap /proc reads every tick, slower jobs on their own clocks.
+  // One gentle timer: cheap reads every tick, slower jobs on their own clocks.
   tick(cx) {
     if (window()?.visible === false) return;
     const now = Date.now();
@@ -114,7 +97,7 @@ export default class TmuxSidebar extends View {
       const before = JSON.stringify(this.sys);
       await this.readSys(now);
       let changed = before !== JSON.stringify(this.sys);
-      if (now - this.last.ssh >= SSH_EVERY) {
+      if (now - this.last.ssh >= sshEvery()) {
         this.last.ssh = now;
         changed = (await this.readSsh()) || changed;
       }
@@ -131,54 +114,10 @@ export default class TmuxSidebar extends View {
   }
 
   async readSys(now) {
-    try {
-      const stat = (await readTextFile("/proc/stat"))
-        .split("\n")[0]
-        .trim()
-        .split(/\s+/)
-        .slice(1)
-        .map(Number);
-      const idle = stat[3] + (stat[4] || 0),
-        total = stat.slice(0, 8).reduce((a, b) => a + b, 0);
-      if (this.prevCpu) {
-        const dt = total - this.prevCpu.total,
-          di = idle - this.prevCpu.idle;
-        if (dt > 0) this.sys.cpu = Math.round(100 * (1 - di / dt));
-      }
-      this.prevCpu = { total, idle };
-    } catch {}
-    try {
-      const mem = await readTextFile("/proc/meminfo");
-      const get = (k) =>
-        +(new RegExp(`^${k}:\\s+(\\d+)`, "m").exec(mem)?.[1] ?? 0);
-      this.sys.ram = gib(get("MemTotal") - get("MemAvailable"));
-    } catch {}
-    try {
-      const g = this.gpu;
-      if (g.kind === "amd")
-        this.sys.gpu = Math.round(+(await readTextFile(g.path)));
-      else if (g.kind === "nvidia") {
-        const r = await exec(
-          "nvidia-smi",
-          ["--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
-          { timeout: 4000 },
-        );
-        this.sys.gpu = Math.round(+r.stdout.split("\n")[0]);
-      } else if (g.kind === "intel") {
-        // No privileged counters needed: share of time the GPU was out of its RC6 sleep state.
-        const rc6 = +(await readTextFile(g.path));
-        if (this.prevRc6) {
-          const wall = now - this.prevRc6.t,
-            slept = rc6 - this.prevRc6.v;
-          if (wall > 0)
-            this.sys.gpu = Math.max(
-              0,
-              Math.min(100, Math.round(100 - (100 * slept) / wall)),
-            );
-        }
-        this.prevRc6 = { v: rc6, t: now };
-      }
-    } catch {}
+    const s = await this.meters.read(now);
+    if (s.cpu != null) this.sys.cpu = s.cpu;
+    if (s.ramKb != null) this.sys.ram = gib(s.ramKb);
+    if (s.gpu != null) this.sys.gpu = s.gpu;
   }
 
   async readGit() {
@@ -188,24 +127,48 @@ export default class TmuxSidebar extends View {
       this.git = null;
       return had;
     }
-    let next;
-    try {
-      const r = await exec("sh", ["-c", GIT_SCRIPT], {
-        cwd: t.dir,
-        on: t.machine,
-        timeout: 8000,
-      });
-      next = this.parseGit(r.stdout);
-    } catch {
-      next = { repo: false };
-    }
+    const out = await this.gitOutput(t);
+    const next = out === null ? { repo: false } : this.parseGit(out);
     const changed = JSON.stringify(next) !== JSON.stringify(this.git);
     this.git = next;
     return changed;
   }
 
+  // git is run directly (no shell), so this works on every system and on remote machines.
+  async gitOutput({ dir, machine }) {
+    const git = async (...args) =>
+      (await attempt("git", args, { cwd: dir, on: machine, timeout: 8000 }))
+        ?.stdout;
+    if ((await git("rev-parse", "--is-inside-work-tree")) === undefined)
+      return null;
+    const [status, staged, unstaged, others] = await Promise.all([
+      git("status", "--porcelain=v2", "--branch"),
+      git("diff", "--numstat", "--cached"),
+      git("diff", "--numstat"),
+      git("ls-files", "--others", "--exclude-standard"),
+    ]);
+    const counts = await Promise.all(
+      (others ?? "")
+        .split("\n")
+        .filter(Boolean)
+        .slice(0, 30)
+        .map(async (f) => {
+          const n = await lineCount(`${dir}/${f}`, machine);
+          return n === null ? "" : `${n} ${f}`;
+        }),
+    );
+    return [
+      status,
+      "@@STAGED",
+      staged,
+      "@@UNSTAGED",
+      unstaged,
+      "@@UNTRACKED",
+      ...counts,
+    ].join("\n");
+  }
+
   parseGit(out) {
-    if (out.startsWith("@@NOTREPO")) return { repo: false };
     const sec = {};
     let cur = "status";
     sec.status = [];
@@ -272,19 +235,15 @@ export default class TmuxSidebar extends View {
   // Size of the repo, or else the folder, you are in: only for places inside ~ (never ~ itself, never / or /usr).
   async readRepo() {
     const t = this.target();
-    const h = home();
+    const h = slashes(home());
     let next = null;
-    if (t?.dir && !t.machine && t.dir.startsWith(h + "/")) {
-      try {
-        const script =
-          'root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$PWD; case "$root" in "$HOME"/*) du -shx --exclude=.git "$root";; esac';
-        const r = await exec("sh", ["-c", script], {
-          cwd: t.dir,
-          timeout: 20000,
-        });
-        const [size, root] = r.stdout.trim().split("\t");
-        if (root) next = { name: root.split("/").pop(), size };
-      } catch {}
+    if (t?.dir && !t.machine && isInside(slashes(t.dir), h)) {
+      const top = await attempt("git", ["rev-parse", "--show-toplevel"], {
+        cwd: t.dir,
+      });
+      const root = slashes(top?.stdout.trim() || t.dir);
+      const size = isInside(root, h) ? await dirSize(root) : null;
+      if (size) next = { name: root.split("/").pop(), size };
     }
     const changed = JSON.stringify(next) !== JSON.stringify(this.repo);
     this.repo = next;
@@ -294,13 +253,7 @@ export default class TmuxSidebar extends View {
   async hostIp(host) {
     const c = this.ipCache[host];
     if (c && Date.now() - c.t < 300000) return c.ip;
-    let ip = null;
-    try {
-      ip =
-        (await exec("getent", ["hosts", host], { timeout: 3000 })).stdout
-          .trim()
-          .split(/\s+/)[0] || null;
-    } catch {}
+    const ip = await resolveHost(host);
     this.ipCache[host] = { ip, t: Date.now() };
     return ip;
   }
@@ -308,9 +261,9 @@ export default class TmuxSidebar extends View {
   async readSsh() {
     const rows = [];
     try {
-      const r = await exec("sh", ["-c", SSH_SCRIPT], { timeout: 5000 });
+      const out = await sshSessions();
       const seen = new Set();
-      for (const line of r.stdout.split("\n")) {
+      for (const line of out.split("\n")) {
         if (line.startsWith("OUT ")) {
           const host = sshHost(line.slice(4));
           if (host && !seen.has(host)) {
@@ -638,7 +591,7 @@ export default class TmuxSidebar extends View {
       .border_color(t.border)
       .text_size(11)
       .child(stat("CPU", s.cpu == null ? "–" : `${s.cpu}%`))
-      .when(this.gpu.kind !== "none", (el) =>
+      .when(this.meters.hasGpu(), (el) =>
         el.child(stat("GPU", s.gpu == null ? "–" : `${s.gpu}%`)),
       )
       .child(stat("RAM", s.ram ?? "–"));

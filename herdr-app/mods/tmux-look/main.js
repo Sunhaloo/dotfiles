@@ -3,7 +3,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import {
-  exec,
   settings,
   theme,
   props,
@@ -14,6 +13,7 @@ import {
   nextCommand,
   checking,
 } from "herdr";
+import { monospaceFonts } from "./platform.js";
 
 export default class Look extends View {
   init(_props, cx) {
@@ -48,14 +48,7 @@ export default class Look extends View {
 
   // Fixed-width only: the terminal needs it, and the font is used for both.
   async loadFonts(cx) {
-    const names = [];
-    for (const filter of [":spacing=100", ":spacing=90"]) {
-      const r = await exec("fc-list", [filter, "family"]);
-      names.push(...r.stdout.split("\n").map((l) => l.split(",")[0].trim()));
-    }
-    this.fonts = [...new Set(names.filter(Boolean))].sort((a, b) =>
-      a.localeCompare(b),
-    );
+    this.fonts = await monospaceFonts();
     cx.notify();
   }
 

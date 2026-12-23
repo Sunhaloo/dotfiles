@@ -2,6 +2,7 @@ import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { layout, settings, readTextFile, writeTextFile, appHome } from "herdr";
 import { GLASS } from "./glass.js";
+import { extraDirs, firstDir, openProgramTab } from "./platform.js";
 import {
   spaces,
   panes,
@@ -90,12 +91,13 @@ export default class TmuxBar extends View {
             spaces()
               .find((s) => s.active)
               ?.tabs.map((x) => x.id) ?? [];
-          run("tab.new", {
-            name: "lazygit",
-            argv: ["exec", "lazygit"], // exec: quitting lazygit closes the tab
-            folder: focused()?.cwd ?? undefined,
+          const space = spaces().find((s) => s.active);
+          await openProgramTab("lazygit", {
+            folder: focused()?.cwd ?? space?.folder,
+            machine: space?.machine,
+            cx,
           });
-          this.moveLast(before, cx);
+          this.moveLast(before, cx, "lazygit");
           continue;
         }
         if (typeof c === "string" && c.startsWith("float-")) {
@@ -147,12 +149,14 @@ export default class TmuxBar extends View {
   }
 
   // tab.new puts a tab beside the current one; move the new one to the end once it exists.
-  moveLast(before, cx, tries = 40) {
+  moveLast(before, cx, name, tries = 40) {
     const space = spaces().find((s) => s.active);
     const tab = space?.tabs.find((x) => !before.includes(x.id));
-    if (tab) run("tab.move", { id: tab.id, index: space.tabs.length });
-    else if (tries)
-      cx.timer.after(50, (cx) => this.moveLast(before, cx, tries - 1));
+    if (tab) {
+      run("tab.move", { id: tab.id, index: space.tabs.length });
+      run("tab.rename", { id: tab.id, name });
+    } else if (tries)
+      cx.timer.after(50, (cx) => this.moveLast(before, cx, name, tries - 1));
   }
 
   // Rename / close the shown tab or space, with our own dialog. Closing asks only where Herdr would
@@ -265,10 +269,12 @@ export default class TmuxBar extends View {
     }
     let t = this.find(name);
     if (!t) {
-      const cwd =
+      let cwd =
         def.dir !== undefined
           ? `${home()}/${def.dir}`
           : await this.focusedDir();
+      const extra = extraDirs(name);
+      if (extra.length) cwd = (await firstDir([cwd, ...extra])) ?? home();
       const r = await hc([
         "run",
         "--json",
