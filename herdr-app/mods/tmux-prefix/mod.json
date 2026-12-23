@@ -1,0 +1,19 @@
+{
+  "place": "none",
+  "title": "Tmux prefix",
+  "overlay": {
+    "kind": "popup",
+    "at": { "x": 0, "y": 10000 },
+    "width": 1.0,
+    "height": 420,
+    "frame": "none"
+  },
+  "palette": [
+    {
+      "title": "Prefix keys",
+      "command": "mod.open",
+      "args": { "name": "tmux-prefix" },
+      "words": "tmux leader help"
+    }
+  ]
+}

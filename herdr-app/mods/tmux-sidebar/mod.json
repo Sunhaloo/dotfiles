@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "TMUX sidebar",
+  "palette": [
+    {
+      "title": "Toggle sidebar",
+      "command": "layout.toggle",
+      "args": { "id": "sidebar" },
+      "words": "sidebar panel side"
+    }
+  ]
+}

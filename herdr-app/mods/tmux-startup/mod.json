@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Startup Workspace",
+  "overlay": { "kind": "dialog", "width": 620, "height": 470, "frame": "none" },
+  "palette": [
+    {
+      "title": "Startup Workspace",
+      "command": "mod.open",
+      "args": { "name": "tmux-startup" },
+      "words": "tmux new space session project t"
+    }
+  ]
+}

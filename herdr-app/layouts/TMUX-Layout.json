@@ -1,0 +1,71 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "TMUX Layout",
+  "theme": {
+    "light": "DeepSpace Light",
+    "dark": "DeepSpace"
+  },
+  "background": "canvas",
+  "padding": 8,
+  "gap": 8,
+  "terminal_padding": [
+    4,
+    8
+  ],
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "block",
+      "size": {
+        "px": 214
+      },
+      "min": 160,
+      "max": 420,
+      "content": {
+        "mod": "tmux-sidebar"
+      }
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "gap": 8,
+      "children": [
+        {
+          "id": "main",
+          "type": "block",
+          "content": {
+            "tab": "active",
+            "pane": {
+              "gap": 8,
+              "radius": 10,
+              "background": "surface",
+              "border": {
+                "width": 1,
+                "color": "border"
+              },
+              "focus": {
+                "width": 1,
+                "color": "accent"
+              },
+              "lone": true
+            }
+          }
+        },
+        {
+          "id": "bar",
+          "type": "block",
+          "size": {
+            "px": 30
+          },
+          "content": {
+            "mod": "tmux-bar"
+          }
+        }
+      ],
+      "resizable": false
+    }
+  ],
+  "resizable": false,
+  "movable": false
+}

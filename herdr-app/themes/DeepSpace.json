@@ -1,0 +1,30 @@
+{
+  "background": "#000000",
+  "foreground": "#dee4df",
+  "selection": "#919191",
+  "cursor": "#797f87",
+  "ansi": [
+    "#43494d",
+    "#e62d2d",
+    "#7c9f34",
+    "#e8aa32",
+    "#3d8cc4",
+    "#a765cc",
+    "#21798a",
+    "#aaaaaa",
+    "#5c656a",
+    "#fd2121",
+    "#80b918",
+    "#ffce1f",
+    "#2b87ff",
+    "#a14fe9",
+    "#2da2ba",
+    "#cccccc"
+  ],
+  "colors": {
+    "canvas": "#000000",
+    "chrome": "#000000",
+    "surface": "#000000",
+    "popover": "#0d0e10"
+  }
+}

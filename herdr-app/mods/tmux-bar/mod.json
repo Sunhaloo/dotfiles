@@ -1,0 +1,26 @@
+{
+  "place": "none",
+  "title": "TMUX bar",
+  "palette": [
+    {
+      "title": "Floating terminal",
+      "command": "tmux-bar.float-term",
+      "words": "float popup shell term"
+    },
+    {
+      "title": "Floating Obsidian",
+      "command": "tmux-bar.float-obsidian",
+      "words": "float popup notes vault"
+    },
+    {
+      "title": "Lazygit",
+      "command": "tmux-bar.lazygit",
+      "words": "git tab"
+    },
+    {
+      "title": "Switcher: Font",
+      "command": "tmux-bar.switch-font",
+      "words": "appearance font typeface"
+    }
+  ]
+}

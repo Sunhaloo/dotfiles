@@ -1,0 +1,30 @@
+{
+  "background": "#ebebeb",
+  "foreground": "#333333",
+  "selection": "#92949a",
+  "cursor": "#0a9396",
+  "ansi": [
+    "#0e0f11",
+    "#dd0000",
+    "#4e9f10",
+    "#b8a300",
+    "#009cb8",
+    "#8b42b5",
+    "#268c93",
+    "#b1aeae",
+    "#444a50",
+    "#ff2222",
+    "#5ebf14",
+    "#d1b605",
+    "#02bfe1",
+    "#b061f5",
+    "#48cecc",
+    "#dfdddd"
+  ],
+  "colors": {
+    "canvas": "#dfdfdf",
+    "chrome": "#dfdfdf",
+    "surface": "#ebebeb",
+    "popover": "#f5f5f5"
+  }
+}

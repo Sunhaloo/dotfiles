@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "title": "Switcher",
+  "overlay": {
+    "kind": "dialog",
+    "width": 620,
+    "height": 470,
+    "frame": "none"
+  }
+}
