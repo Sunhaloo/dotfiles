@@ -10,16 +10,38 @@ export const isDir = async (path) =>
 
 // fd, else find.
 export async function listDirs(root, { depth, skip }) {
-  const fd = ["--type", "d", "--hidden", "--max-depth", String(depth),
-    ...skip.flatMap((s) => ["--exclude", s]), "--base-directory", root, "."];
-  const pruned = skip.flatMap((s) =>
-    s.includes("/") ? ["-o", "-path", `./${s}`] : ["-o", "-name", s],
-  ).slice(1);
-  const find = [".", "-mindepth", "1", "-maxdepth", String(depth),
+  const fd = [
+    "--type",
+    "d",
+    "--hidden",
+    "--max-depth",
+    String(depth),
+    ...skip.flatMap((s) => ["--exclude", s]),
+    "--base-directory",
+    root,
+    ".",
+  ];
+  const pruned = skip
+    .flatMap((s) =>
+      s.includes("/") ? ["-o", "-path", `./${s}`] : ["-o", "-name", s],
+    )
+    .slice(1);
+  const find = [
+    ".",
+    "-mindepth",
+    "1",
+    "-maxdepth",
+    String(depth),
     ...(pruned.length ? ["(", ...pruned, ")", "-prune", "-o"] : []),
-    "-type", "d", "-print"];
+    "-type",
+    "d",
+    "-print",
+  ];
   const r = await firstOf(
-    [["fd", fd], ["find", find]],
+    [
+      ["fd", fd],
+      ["find", find],
+    ],
     { cwd: root },
   );
   return lines(r);
@@ -45,7 +67,8 @@ export async function monospaceFonts() {
   const names = [];
   for (const filter of [":spacing=100", ":spacing=90"]) {
     const r = await attempt("fc-list", [filter, "family"]);
-    if (r) names.push(...r.stdout.split("\n").map((l) => l.split(",")[0].trim()));
+    if (r)
+      names.push(...r.stdout.split("\n").map((l) => l.split(",")[0].trim()));
   }
   if (names.some(Boolean)) return names.filter(Boolean);
   return fonts().filter((n) =>

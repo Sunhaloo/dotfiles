@@ -59,7 +59,7 @@ export default class Copy extends View {
     run("terminal.select", {
       terminal: this.terminal,
       at: "cursor",
-      mode: "word",
+      mode: "cell",
     });
     cx.timer.after(120, (cx) => this.start(cx));
     // `herdr-app do tmux-copy.key-<k>` presses k.

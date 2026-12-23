@@ -10,10 +10,10 @@ const powershell = (script, options) =>
   );
 
 // Text as a PowerShell literal. PowerShell also ends a string at curly quotes.
-const quote = (s) => "'" + s.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&") + "'";
+const quote = (s) =>
+  "'" + s.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&") + "'";
 
-export const findTool = async (name) =>
-  Boolean(await attempt("where", [name]));
+export const findTool = async (name) => Boolean(await attempt("where", [name]));
 
 export const isDir = async (path) =>
   Boolean(
@@ -45,8 +45,17 @@ export async function listDirs(root, { depth, skip, skipAtRoot = [] }) {
 }
 
 // Windows' own folders, skipped only at the top of the drive.
-const SYSTEM = ["Windows", "Program Files", "Program Files (x86)", "ProgramData",
-  "$Recycle.Bin", "System Volume Information", "Recovery", "Config.Msi", "PerfLogs"];
+const SYSTEM = [
+  "Windows",
+  "Program Files",
+  "Program Files (x86)",
+  "ProgramData",
+  "$Recycle.Bin",
+  "System Volume Information",
+  "Recovery",
+  "Config.Msi",
+  "PerfLogs",
+];
 
 // The folders offered by Startup Workspace: the whole C: drive, as full paths.
 // Two levels deeper than asked, so home (C:/Users/<you>) is covered as far as before.
@@ -114,14 +123,27 @@ export const monospaceFonts = async () =>
 export async function openProgramTab(program, { folder, cx }) {
   let address = null;
   try {
-    const r = await hc(["run", "--json", "--bg", "--no-parent", "--rm",
-      "--cwd", folder ?? home(), "--", program]);
+    const r = await hc([
+      "run",
+      "--json",
+      "--bg",
+      "--no-parent",
+      "--rm",
+      "--cwd",
+      folder ?? home(),
+      "--",
+      program,
+    ]);
     address = JSON.parse(r.stdout).address ?? null;
   } catch {}
   if (!address)
     return notify({ level: "error", title: `Could not start ${program}` });
   // A terminal started with --bg isn't known to the app for a moment.
-  for (let i = 0; i < 25 && !terminals().some((t) => t.address === address); i++)
+  for (
+    let i = 0;
+    i < 25 && !terminals().some((t) => t.address === address);
+    i++
+  )
     await new Promise((done) => cx.timer.after(80, () => done()));
   run("terminal.keep", { terminal: address, place: "tab" });
 }
